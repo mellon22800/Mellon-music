@@ -63,7 +63,6 @@ private data class Track(
     val artist: String,
     val uri: Uri,
     val downloadUrl: String? = null,
-    val license: String? = null
 )
 private enum class Tab(val title: String) {
     HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), WAVE("Моя волна"), SETTINGS("Настройки")
@@ -107,7 +106,7 @@ private fun MellonApp(player: ExoPlayer) {
     var playing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    var searchMessage by remember { mutableStateOf("Поиск по открытой музыкальной библиотеке Internet Archive.") }
+    var searchMessage by remember { mutableStateOf("Поиск аудио по Internet Archive.") }
     var downloads by remember { mutableIntStateOf(0) }
     val c = palette(skin)
 
@@ -147,27 +146,27 @@ private fun MellonApp(player: ExoPlayer) {
         if (query.isBlank() || searching) return
         searching = true
         remoteTracks = emptyList()
-        searchMessage = "Ищем открытые записи и проверяем условия лицензии…"
+        searchMessage = "Ищем аудиофайлы…"
         scope.launch {
             val result = withContext(Dispatchers.IO) { searchArchive(query.trim()) }
             remoteTracks = result
-            searchMessage = if (result.isEmpty()) "Ничего подходящего не найдено. Попробуй другое название или исполнителя."
-                else "Найдено: ${result.size}. Доступны записи с открытой лицензией."
+            searchMessage = if (result.isEmpty()) "Аудиофайлы не найдены. Попробуй другое название или исполнителя."
+                else "Найдено аудиозаписей: ${result.size}."
             searching = false
         }
     }
 
     fun download(track: Track) {
         val url = track.downloadUrl
-        if (url == null || track.license.isNullOrBlank()) {
-            Toast.makeText(context, "Для этой записи нет подтверждённого разрешения на скачивание", Toast.LENGTH_LONG).show()
+        if (url == null) {
+            Toast.makeText(context, "Для этой записи нет прямой ссылки на аудио", Toast.LENGTH_LONG).show()
             return
         }
         try {
             val safeName = ("${track.artist} - ${track.title}").replace(Regex("""[\\/:*?"<>|]"""), "_").take(100) + ".mp3"
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(track.title)
-                .setDescription("Mellon Music · открытая лицензия")
+                .setDescription("Mellon Music · загрузка аудио")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setAllowedOverMetered(true)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_MUSIC, "Mellon Music/$safeName")
@@ -228,7 +227,7 @@ private fun MellonApp(player: ExoPlayer) {
                                     else Icon(Icons.Default.Search, null)
                                     Spacer(Modifier.width(8.dp)); Text(if (searching) "Ищем…" else "Найти музыку")
                                 }
-                                Text("Источник: Internet Archive · открытые лицензии", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                                Text("Источник: Internet Archive · аудиофайлы", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
                             }
                         }
                         item { Text(searchMessage, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
@@ -280,7 +279,6 @@ private fun MellonApp(player: ExoPlayer) {
                         }
                         item { SectionTitle("Музыка и данные", c, "LIBRARY") }
                         item { SettingLine(Icons.Default.DownloadDone, "Загрузки", "$downloads добавлено за сессию", c) }
-                        item { SettingLine(Icons.Default.Security, "Лицензии", "Скачивание только разрешённых записей", c) }
                         item { SettingLine(Icons.Default.Equalizer, "Эквалайзер", "Следующий этап разработки", c) }
                         item { SettingLine(Icons.Default.Lyrics, "Тексты песен", "Синхронизация — следующий этап", c) }
                         item { Text("MELLON MUSIC  ·  0.3.0", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(22.dp)) }
@@ -314,9 +312,9 @@ private fun MellonApp(player: ExoPlayer) {
 
 private suspend fun searchArchive(term: String): List<Track> = withContext(Dispatchers.IO) {
     try {
-        val safe = term.replace("\"", "").replace(":", " ")
+        val safe = term.replace("\"", " ").replace(":", " ").trim()
         val encoded = URLEncoder.encode("mediatype:audio AND (title:$safe OR creator:$safe)", "UTF-8")
-        val searchUrl = "https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier,title,creator&rows=14&page=1&output=json"
+        val searchUrl = "https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier,title,creator&rows=30&page=1&output=json"
         val response = JSONObject(readUrl(searchUrl)).getJSONObject("response").getJSONArray("docs")
         val records = (0 until response.length()).map { i ->
             val doc = response.getJSONObject(i)
@@ -327,29 +325,23 @@ private suspend fun searchArchive(term: String): List<Track> = withContext(Dispa
                 async {
                     try {
                         val metadata = JSONObject(readUrl("https://archive.org/metadata/$id"))
-                        val meta = metadata.optJSONObject("metadata") ?: JSONObject()
-                        val license = meta.optString("licenseurl", meta.optString("rights", ""))
-                        val normalized = license.lowercase()
-                        val allowed = normalized.contains("creativecommons.org/licenses/") ||
-                            normalized.contains("creativecommons.org/publicdomain/") ||
-                            normalized.contains("public domain")
-                        if (!allowed) return@async null
                         val files = metadata.optJSONArray("files") ?: return@async null
-                        var audioName: String? = null
-                        for (j in 0 until files.length()) {
-                            val file = files.optJSONObject(j) ?: continue
+                        val candidates = (0 until files.length()).mapNotNull { j ->
+                            val file = files.optJSONObject(j) ?: return@mapNotNull null
                             val name = file.optString("name")
                             val format = file.optString("format").lowercase()
-                            if (name.endsWith(".mp3", true) && !name.contains("_meta")) {
-                                audioName = name
-                                break
-                            }
-                            if (audioName == null && (format.contains("ogg") || format.contains("mp3"))) audioName = name
+                            val audio = name.endsWith(".mp3", true) || name.endsWith(".m4a", true) ||
+                                name.endsWith(".ogg", true) || name.endsWith(".flac", true) ||
+                                name.endsWith(".wav", true) || format.contains("mp3") ||
+                                format.contains("ogg") || format.contains("flac") ||
+                                format.contains("wav") || format.contains("mpeg4")
+                            if (audio && !name.contains("_meta") && !name.endsWith(".xml", true)) name else null
                         }
-                        val fileName = audioName ?: return@async null
+                        val fileName = candidates.firstOrNull { it.endsWith(".mp3", true) }
+                            ?: candidates.firstOrNull() ?: return@async null
                         val encodedName = URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
                         val fileUrl = "https://archive.org/download/$id/$encodedName"
-                        Track("archive:$id", title.ifBlank { id }, creator, Uri.parse(fileUrl), fileUrl, license)
+                        Track("archive:$id:$fileName", title.ifBlank { id }, creator, Uri.parse(fileUrl), fileUrl)
                     } catch (_: Exception) { null }
                 }
             }.awaitAll().filterNotNull()
@@ -483,7 +475,7 @@ private fun RemoteTrackCard(track: Track, c: Palette, active: Boolean, onPlay: (
             Text(track.title, color = c.text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Text(track.artist, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Открытая лицензия", color = c.accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Text("Аудиофайл · Internet Archive", color = c.accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
         }
         IconButton(onClick = onPlay) { Icon(if (active) Icons.Default.Equalizer else Icons.Default.PlayArrow, null, tint = c.accent) }
         IconButton(onClick = onDownload) { Icon(Icons.Default.Download, null, tint = c.secondary) }
