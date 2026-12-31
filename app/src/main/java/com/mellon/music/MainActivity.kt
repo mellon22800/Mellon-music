@@ -571,6 +571,8 @@ private fun MiniPlayer(track: Track?, playing: Boolean, c: Palette, open: () -> 
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = c.accent)
         }
     }
+}
+
 @Composable
 private fun FullPlayer(track: Track, playing: Boolean, c: Palette, onClose: () -> Unit, onToggle: () -> Unit, onDownload: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.raised, c.bg, c.bg))).padding(horizontal = 24.dp, vertical = 18.dp)) {
@@ -600,5 +602,4 @@ private fun FullPlayer(track: Track, playing: Boolean, c: Palette, onClose: () -
         }
         Spacer(Modifier.weight(1f))
     }
-}
 }
