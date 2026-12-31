@@ -115,7 +115,7 @@ private fun MellonApp(player: ExoPlayer) {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST)
         val found = mutableListOf<Track>()
-        context.contentResolver.query(collection, projection, "\${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "\${MediaStore.Audio.Media.TITLE} ASC")?.use { cursor ->
+        context.contentResolver.query(collection, projection, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} ASC")?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -152,7 +152,7 @@ private fun MellonApp(player: ExoPlayer) {
             val result = withContext(Dispatchers.IO) { searchArchive(query.trim()) }
             remoteTracks = result
             searchMessage = if (result.isEmpty()) "Ничего подходящего не найдено. Попробуй другое название или исполнителя."
-                else "Найдено: \${result.size}. Доступны записи с открытой лицензией."
+                else "Найдено: ${result.size}. Доступны записи с открытой лицензией."
             searching = false
         }
     }
@@ -164,7 +164,7 @@ private fun MellonApp(player: ExoPlayer) {
             return
         }
         try {
-            val safeName = ("\${track.artist} - \${track.title}").replace(Regex("""[\\/:*?"<>|]"""), "_").take(100) + ".mp3"
+            val safeName = ("${track.artist} - ${track.title}").replace(Regex("""[\\/:*?"<>|]"""), "_").take(100) + ".mp3"
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(track.title)
                 .setDescription("Mellon Music · открытая лицензия")
@@ -176,7 +176,7 @@ private fun MellonApp(player: ExoPlayer) {
             downloads++
             Toast.makeText(context, "Добавлено в загрузки · Музыка/Mellon Music", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Toast.makeText(context, "Не удалось начать загрузку: \${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Не удалось начать загрузку: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -251,7 +251,7 @@ private fun MellonApp(player: ExoPlayer) {
                                 }
                             }
                         }
-                        item { Text("\${localTracks.size} треков на устройстве", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+                        item { Text("${localTracks.size} треков на устройстве", color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
                         if (localTracks.isEmpty()) item { EmptyPanel("Библиотека пока пуста", "Нажми «Обновить», чтобы найти аудиофайлы на телефоне.", Icons.Default.LibraryMusic, c) }
                         items(localTracks, key = { it.id }) { track -> TrackRow(track, c, current?.id == track.id && playing, { play(track) }, null) }
                     }
@@ -259,7 +259,7 @@ private fun MellonApp(player: ExoPlayer) {
                         item { SectionTitle("Моя волна", c, "YOUR MIX") }
                         item { WaveHero(c) }
                         item { EmptyPanel("Волна набирает форму", "История прослушиваний уже собирается. Следующий этап — рекомендации по любимым жанрам, исполнителям и пропускам.", Icons.Default.GraphicEq, c) }
-                        item { Text("Прослушиваний в истории: \${history.size}", color = c.muted, modifier = Modifier.padding(horizontal = 20.dp)) }
+                        item { Text("Прослушиваний в истории: ${history.size}", color = c.muted, modifier = Modifier.padding(horizontal = 20.dp)) }
                     }
                     Tab.SETTINGS -> LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
                         item { SectionTitle("Настройки", c, "PERSONALIZE") }
@@ -378,7 +378,7 @@ private fun TopBar(c: Palette, skin: Skin, openSettings: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("MELLON", color = c.text, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-            Text("M U S I C   ·   \${skin.title.uppercase()}", color = c.accent, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text("M U S I C   ·   ${skin.title.uppercase()}", color = c.accent, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
         }
         IconButton(onClick = openSettings) { Icon(Icons.Default.Tune, null, tint = c.muted) }
     }
