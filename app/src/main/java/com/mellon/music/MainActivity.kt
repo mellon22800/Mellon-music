@@ -1,8 +1,15 @@
 package com.mellon.music
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,323 +29,190 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
 
-private enum class AppTab(val label: String) {
-    Home("Главная"), Search("Поиск"), Library("Моя музыка"),
-    Wave("Моя волна"), Settings("Настройки")
-}
-
-private enum class AppTheme(val title: String) {
-    Minimal("Minimal Dark"), Glass("Liquid Glass"), Famm("Famm Edition")
-}
-
-private data class Palette(
-    val background: Color,
-    val surface: Color,
-    val elevated: Color,
-    val accent: Color,
-    val secondary: Color,
-    val text: Color,
-    val muted: Color
-)
-
-private fun palette(theme: AppTheme) = when (theme) {
-    AppTheme.Minimal -> Palette(
-        Color(0xFF101114), Color(0xFF191B20), Color(0xFF24262D),
-        Color(0xFFB8F36B), Color(0xFF7C8795), Color(0xFFF4F4F5), Color(0xFF9297A1)
-    )
-    AppTheme.Glass -> Palette(
-        Color(0xFF171522), Color(0xFF29243A), Color(0xFF39304E),
-        Color(0xFFB99AFF), Color(0xFF77C9D7), Color(0xFFF7F1FF), Color(0xFFB5AFC2)
-    )
-    AppTheme.Famm -> Palette(
-        Color(0xFF211523), Color(0xFF38243A), Color(0xFF50324F),
-        Color(0xFFFF8FCB), Color(0xFFB99BFF), Color(0xFFFFF2FA), Color(0xFFD0B6CC)
-    )
+private data class Track(val id: Long, val title: String, val artist: String, val uri: android.net.Uri)
+private enum class Tab(val title: String) { HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), WAVE("Моя волна"), SETTINGS("Настройки") }
+private enum class Skin(val title: String) { DARK("Minimal Dark"), GLASS("Liquid Glass"), FAMM("Famm Edition") }
+private data class Colors(val bg: Color, val panel: Color, val raised: Color, val accent: Color, val text: Color, val muted: Color)
+private fun colors(s: Skin) = when(s) {
+    Skin.DARK -> Colors(Color(0xFF090B10), Color(0xFF151922), Color(0xFF202735), Color(0xFFB9F36B), Color(0xFFF4F5F7), Color(0xFF929BAA))
+    Skin.GLASS -> Colors(Color(0xFF10101D), Color(0xAA29253D), Color(0xCC403653), Color(0xFFBDA1FF), Color(0xFFFFF8FF), Color(0xFFB8ADC9))
+    Skin.FAMM -> Colors(Color(0xFF1B101C), Color(0xCC38243A), Color(0xFF53324F), Color(0xFFFF91CA), Color(0xFFFFF2FA), Color(0xFFD0B5CA))
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MellonMusicApp() }
+        val player = ExoPlayer.Builder(this).build()
+        setContent { MellonApp(player) }
     }
+    override fun onDestroy() { super.onDestroy() }
 }
 
 @Composable
-private fun MellonMusicApp() {
-    var selectedTab by remember { mutableStateOf(AppTab.Home) }
-    var selectedTheme by remember { mutableStateOf(AppTheme.Minimal) }
-    var isPlaying by remember { mutableStateOf(false) }
-    val colors = palette(selectedTheme)
-
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = colors.background,
-            surface = colors.surface,
-            primary = colors.accent,
-            onBackground = colors.text,
-            onSurface = colors.text
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(colors.background, colors.background, colors.surface.copy(alpha = 0.75f))
-                    )
-                )
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("MELLON", color = colors.text, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                    Text("MUSIC", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
-                }
-                IconButton(onClick = { selectedTab = AppTab.Settings }) {
-                    Icon(Icons.Default.Tune, contentDescription = "Настройки", tint = colors.muted)
-                }
-                Box(
-                    modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.elevated),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Person, contentDescription = "Профиль", tint = colors.accent)
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (selectedTab) {
-                    AppTab.Home -> HomeScreen(colors)
-                    AppTab.Search -> SearchScreen(colors)
-                    AppTab.Library -> LibraryScreen(colors)
-                    AppTab.Wave -> WaveScreen(colors)
-                    AppTab.Settings -> SettingsScreen(colors, selectedTheme) { selectedTheme = it }
-                }
-            }
-
-            MiniPlayer(colors, isPlaying) { isPlaying = !isPlaying }
-
-            NavigationBar(
-                containerColor = colors.background.copy(alpha = 0.97f),
-                contentColor = colors.text,
-                tonalElevation = 0.dp
-            ) {
-                val icons = listOf(Icons.Default.Home, Icons.Default.Search, Icons.Default.LibraryMusic, Icons.Default.GraphicEq, Icons.Default.Settings)
-                AppTab.values().forEachIndexed { index, tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(icons[index], contentDescription = tab.label) },
-                        label = { Text(tab.label, fontSize = 9.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.accent,
-                            selectedTextColor = colors.accent,
-                            unselectedIconColor = colors.muted,
-                            unselectedTextColor = colors.muted,
-                            indicatorColor = colors.elevated
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScreenTitle(title: String, subtitle: String, colors: Palette) {
-    Column(modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)) {
-        Text(title, color = colors.text, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
-        Text(subtitle, color = colors.muted, fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun HomeScreen(c: Palette) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
-        item { ScreenTitle("Твоя музыка", "То, что хочется слушать сегодня.", c) }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeTile("Продолжить", "Недавно слушал", Icons.Default.History, c, Modifier.weight(1f))
-                HomeTile("Моя волна", "Подборка для тебя", Icons.Default.GraphicEq, c, Modifier.weight(1f))
-            }
-        }
-        item {
-            SectionHeader("Недавно прослушано", "История", c)
-            EmptyPanel(Icons.Default.Headphones, "Здесь появятся твои треки", "Слушай музыку — Mellon Music сохранит историю.", c)
-        }
-        item {
-            SectionHeader("Подобрано для тебя", "Обновляется со временем", c)
-            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlaceholderAlbum("Твоя\\nподборка", c, Modifier.weight(1f))
-                PlaceholderAlbum("Похожие\\nисполнители", c, Modifier.weight(1f))
-                PlaceholderAlbum("Новые\\nоткрытия", c, Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, c: Palette, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(c.surface).padding(14.dp)) {
-        Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.height(22.dp))
-        Text(title, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Text(subtitle, color = c.muted, fontSize = 11.sp)
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, action: String, c: Palette) {
-    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(action, color = c.accent, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun EmptyPanel(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, c: Palette) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(18.dp)).background(c.surface).padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(30.dp))
-        Spacer(Modifier.height(10.dp))
-        Text(title, color = c.text, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        Text(subtitle, color = c.muted, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun PlaceholderAlbum(title: String, c: Palette, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(c.elevated), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.MusicNote, contentDescription = null, tint = c.accent, modifier = Modifier.size(32.dp))
-        }
-        Spacer(Modifier.height(7.dp))
-        Text(title, color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun SearchScreen(c: Palette) {
+private fun MellonApp(player: ExoPlayer) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var tab by remember { mutableStateOf(Tab.HOME) }
+    var skin by remember { mutableStateOf(Skin.DARK) }
+    var tracks by remember { mutableStateOf(emptyList<Track>()) }
+    var current by remember { mutableStateOf<Track?>(null) }
+    var playing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Поиск", "Музыка из доступных источников в одном месте.", c)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            placeholder = { Text("Трек, исполнитель или альбом") },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, null) } },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = c.accent,
-                unfocusedBorderColor = c.elevated,
-                focusedTextColor = c.text,
-                unfocusedTextColor = c.text,
-                cursorColor = c.accent
-            )
-        )
-        Spacer(Modifier.height(18.dp))
-        EmptyPanel(Icons.Default.TravelExplore, "Поиск пока не подключён", "На следующем этапе добавим музыкальные каталоги.", c)
-    }
-}
+    val c = colors(skin)
 
-@Composable
-private fun LibraryScreen(c: Palette) {
-    Column {
-        ScreenTitle("Моя музыка", "Твоя коллекция и офлайн-треки.", c)
-        EmptyPanel(Icons.Default.LibraryMusic, "Библиотека пока пуста", "Добавляй музыку вручную или импортируй её с телефона.", c)
-        SectionHeader("Твоя коллекция", "Создать", c)
-        listOf("Плейлисты", "Сохранённые треки", "Альбомы", "Исполнители", "Музыка на устройстве").forEach { label ->
-            Row(Modifier.fillMaxWidth().clickable { }.padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.FolderOpen, null, tint = c.accent)
-                Spacer(Modifier.width(14.dp))
-                Text(label, color = c.text, modifier = Modifier.weight(1f))
-                Icon(Icons.Default.ChevronRight, null, tint = c.muted)
+    fun scan() {
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST)
+        val found = mutableListOf<Track>()
+        context.contentResolver.query(collection, projection, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} ASC")?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                found += Track(id, cursor.getString(titleCol) ?: "Без названия", cursor.getString(artistCol) ?: "Неизвестный исполнитель",
+                    android.content.ContentUris.withAppendedId(collection, id))
             }
         }
+        tracks = found
     }
-}
+    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) scan() }
 
-@Composable
-private fun WaveScreen(c: Palette) {
-    Column {
-        ScreenTitle("Моя волна", "Рекомендации, которые постепенно изучают твой вкус.", c)
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(22.dp))
-                .background(Brush.linearGradient(listOf(c.elevated, c.surface))).padding(22.dp)
-        ) {
-            Column {
-                Icon(Icons.Default.GraphicEq, null, tint = c.accent, modifier = Modifier.size(34.dp))
-                Spacer(Modifier.height(14.dp))
-                Text("Твоя музыкальная волна", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text("Система будет учитывать прослушивания, пропуски и похожесть композиций.", color = c.muted, fontSize = 13.sp)
-                Spacer(Modifier.height(16.dp))
-                Text("Персональные рекомендации появятся после накопления истории.", color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
+    fun play(track: Track) {
+        current = track
+        player.setMediaItem(MediaItem.fromUri(track.uri))
+        player.prepare()
+        player.play()
+        playing = true
     }
-}
 
-@Composable
-private fun SettingsScreen(c: Palette, selected: AppTheme, onThemeSelected: (AppTheme) -> Unit) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { ScreenTitle("Настройки", "Настрой Mellon Music под себя.", c) }
-        item { SectionHeader("Оформление", "Тема приложения", c) }
-        items(AppTheme.values()) { theme ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onThemeSelected(theme) }.padding(horizontal = 20.dp, vertical = 9.dp)
-                    .clip(RoundedCornerShape(15.dp)).background(if (selected == theme) c.elevated else c.surface)
-                    .padding(15.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val swatch = palette(theme)
-                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(swatch.accent, swatch.secondary))))
-                Spacer(Modifier.width(13.dp))
-                Text(theme.title, color = c.text, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                if (selected == theme) Icon(Icons.Default.CheckCircle, null, tint = c.accent)
+    MaterialTheme(colorScheme = darkColorScheme(primary = c.accent, background = c.bg, surface = c.panel, onSurface = c.text)) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.bg, c.bg, c.panel)))) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("MELLON", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Text("M U S I C", color = c.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                }
+                IconButton(onClick = { tab = Tab.SETTINGS }) { Icon(Icons.Default.Tune, null, tint = c.muted) }
+                Box(Modifier.size(38.dp).clip(CircleShape).background(c.raised), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.GraphicEq, null, tint = c.accent)
+                }
             }
-        }
-        item { SectionHeader("Музыка", "Инструменты", c) }
-        items(listOf("Эквалайзер", "История прослушивания", "Автопоиск обложек и текстов", "Импорт музыки с телефона", "Офлайн-загрузка")) { option ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.ChevronRight, null, tint = c.accent)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    Tab.HOME -> LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+                        item { Hero(c, "Музыка — без лишних движений", "Твоя коллекция, поиск и открытия в одном месте.") }
+                        item { Heading("Быстрый доступ", c) }
+                        item {
+                            Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ActionTile("Моя музыка", "Локальная коллекция", Icons.Default.LibraryMusic, c, Modifier.weight(1f)) { tab = Tab.LIBRARY }
+                                ActionTile("Моя волна", "Твой музыкальный вкус", Icons.Default.GraphicEq, c, Modifier.weight(1f)) { tab = Tab.WAVE }
+                            }
+                        }
+                        item { Heading("Недавно прослушано", c) }
+                        item { EmptyState("История пока пуста", "Запущенные треки будут появляться здесь.", c) }
+                    }
+                    Tab.SEARCH -> Column {
+                        Heading("Найди свой следующий трек", c)
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                            placeholder = { Text("Название, исполнитель, альбом") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                            singleLine = true, shape = RoundedCornerShape(18.dp))
+                        Spacer(Modifier.height(16.dp))
+                        EmptyState("Онлайн-каталоги — следующий этап", "Подключим легальные каталоги и источники с доступным воспроизведением.", c)
+                    }
+                    Tab.LIBRARY -> Column {
+                        Heading("Твоя коллекция", c)
+                        Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) scan() else permissionLauncher.launch(permission) }) {
+                                Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(7.dp)); Text("Сканировать")
+                            }
+                            OutlinedButton(onClick = { tab = Tab.SEARCH }) { Icon(Icons.Default.Add, null); Text("Найти музыку") }
+                        }
+                        if (tracks.isEmpty()) EmptyState("Пока нет треков", "Нажми «Сканировать», чтобы найти аудио на телефоне.", c)
+                        else LazyColumn(contentPadding = PaddingValues(bottom = 10.dp)) {
+                            items(tracks) { track ->
+                                Row(Modifier.fillMaxWidth().clickable { play(track) }.padding(horizontal = 18.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(c.raised), contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null, tint = c.accent) }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(track.title, color = c.text, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(track.artist, color = c.muted, fontSize = 12.sp, maxLines = 1)
+                                    }
+                                    Icon(if (current?.id == track.id && playing) Icons.Default.Equalizer else Icons.Default.PlayArrow, null, tint = c.accent)
+                                }
+                            }
+                        }
+                    }
+                    Tab.WAVE -> Column {
+                        Heading("Моя волна", c)
+                        Hero(c, "Слушай — и она учится", "В будущем рекомендации будут учитывать прослушивания, пропуски и похожесть треков.")
+                        EmptyState("Нужно немного истории", "Система начнёт собирать предпочтения после прослушиваний.", c)
+                    }
+                    Tab.SETTINGS -> Column {
+                        Heading("Оформление", c)
+                        Skin.values().forEach { option ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp))
+                                .background(if (skin == option) c.raised else c.panel).clickable { skin = option }.padding(15.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(colors(option).accent))
+                                Spacer(Modifier.width(13.dp)); Text(option.title, color = c.text, modifier = Modifier.weight(1f))
+                                if (skin == option) Icon(Icons.Default.CheckCircle, null, tint = c.accent)
+                            }
+                        }
+                        Heading("Плеер и данные", c)
+                        Text("Эквалайзер · История · Тексты · Обложки · Офлайн-сохранение", color = c.muted, modifier = Modifier.padding(horizontal = 20.dp))
+                        Text("Mellon Music · 0.2.0", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(20.dp))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp).clip(RoundedCornerShape(17.dp)).background(c.raised).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(c.panel), contentAlignment = Alignment.Center) { Icon(Icons.Default.Album, null, tint = c.accent) }
                 Spacer(Modifier.width(10.dp))
-                Text(option, color = c.text)
+                Column(Modifier.weight(1f)) {
+                    Text(current?.title ?: "Mellon Music", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(current?.artist ?: "Выбери трек в своей библиотеке", color = c.muted, fontSize = 10.sp, maxLines = 1)
+                }
+                IconButton(onClick = { if (current != null) { if (player.isPlaying) player.pause() else player.play(); playing = player.isPlaying } }, enabled = current != null) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = c.accent)
+                }
             }
-        }
-        item {
-            Text("Mellon Music · 0.1.0", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(22.dp))
+            NavigationBar(containerColor = c.bg, tonalElevation = 0.dp) {
+                Tab.values().forEach { item ->
+                    val icon = when(item) { Tab.HOME -> Icons.Default.Home; Tab.SEARCH -> Icons.Default.Search; Tab.LIBRARY -> Icons.Default.LibraryMusic; Tab.WAVE -> Icons.Default.GraphicEq; Tab.SETTINGS -> Icons.Default.Settings }
+                    NavigationBarItem(selected = tab == item, onClick = { tab = item }, icon = { Icon(icon, null) },
+                        label = { Text(item.title, fontSize = 9.sp, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = c.accent, selectedTextColor = c.accent, unselectedIconColor = c.muted, unselectedTextColor = c.muted, indicatorColor = c.raised))
+                }
+            }
         }
     }
 }
 
-@Composable
-private fun MiniPlayer(c: Palette, isPlaying: Boolean, onPlayPause: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp).clip(RoundedCornerShape(15.dp))
-            .background(c.elevated).padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)).background(c.surface), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.MusicNote, null, tint = c.accent)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Ничего не играет", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text("Выбери свой первый трек", color = c.muted, fontSize = 10.sp)
-        }
-        IconButton(onClick = onPlayPause, enabled = false) {
-            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = c.muted)
-        }
-        Icon(Icons.Default.QueueMusic, null, tint = c.muted, modifier = Modifier.padding(start = 3.dp, end = 3.dp))
+@Composable private fun Heading(title: String, c: Colors) {
+    Text(title, color = c.text, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 13.dp))
+}
+@Composable private fun Hero(c: Colors, title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(25.dp))
+        .background(Brush.linearGradient(listOf(c.raised, c.panel, c.bg))).padding(22.dp).animateContentSize()) {
+        Text("YOUR SOUND. YOUR SPACE.", color = c.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Spacer(Modifier.height(14.dp)); Text(title, color = c.text, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 30.sp)
+        Spacer(Modifier.height(8.dp)); Text(subtitle, color = c.muted, fontSize = 13.sp, lineHeight = 19.sp)
+    }
+}
+@Composable private fun ActionTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, c: Colors, modifier: Modifier, click: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(19.dp)).background(c.panel).clickable { click() }.padding(15.dp)) {
+        Icon(icon, null, tint = c.accent, modifier = Modifier.size(25.dp)); Spacer(Modifier.height(20.dp))
+        Text(title, color = c.text, fontWeight = FontWeight.Bold); Text(subtitle, color = c.muted, fontSize = 11.sp)
+    }
+}
+@Composable private fun EmptyState(title: String, subtitle: String, c: Colors) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(20.dp)).background(c.panel).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.Headphones, null, tint = c.accent, modifier = Modifier.size(31.dp)); Spacer(Modifier.height(9.dp))
+        Text(title, color = c.text, fontWeight = FontWeight.Bold); Spacer(Modifier.height(5.dp))
+        Text(subtitle, color = c.muted, fontSize = 12.sp)
     }
 }
