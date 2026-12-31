@@ -164,7 +164,7 @@ private fun MellonApp(player: ExoPlayer) {
             return
         }
         try {
-            val safeName = ("\${track.artist} - \${track.title}").replace(Regex("[\\\\/:*?\\"<>|]"), "_").take(100) + ".mp3"
+            val safeName = ("\${track.artist} - \${track.title}").replace(Regex("""[\\/:*?"<>|]"""), "_").take(100) + ".mp3"
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(track.title)
                 .setDescription("Mellon Music · открытая лицензия")
@@ -314,15 +314,16 @@ private fun MellonApp(player: ExoPlayer) {
 
 private suspend fun searchArchive(term: String): List<Track> = withContext(Dispatchers.IO) {
     try {
-        val safe = term.replace("\\"", "").replace(":", " ")
-        val encoded = URLEncoder.encode("mediatype:audio AND (title:\\"$safe\\" OR creator:\\"$safe\\")", "UTF-8")
+        val safe = term.replace("\"", "").replace(":", " ")
+        val encoded = URLEncoder.encode("mediatype:audio AND (title:$safe OR creator:$safe)", "UTF-8")
         val searchUrl = "https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier,title,creator&rows=14&page=1&output=json"
         val response = JSONObject(readUrl(searchUrl)).getJSONObject("response").getJSONArray("docs")
-        (0 until response.length()).map { i ->
+        val records = (0 until response.length()).map { i ->
             val doc = response.getJSONObject(i)
             Triple(doc.optString("identifier"), doc.optString("title"), doc.optString("creator", "Неизвестный исполнитель"))
-        }.filter { it.first.isNotBlank() }.map { (id, title, creator) ->
-            kotlinx.coroutines.coroutineScope {
+        }.filter { it.first.isNotBlank() }
+        kotlinx.coroutines.coroutineScope {
+            records.map { (id, title, creator) ->
                 async {
                     try {
                         val metadata = JSONObject(readUrl("https://archive.org/metadata/$id"))
@@ -351,8 +352,8 @@ private suspend fun searchArchive(term: String): List<Track> = withContext(Dispa
                         Track("archive:$id", title.ifBlank { id }, creator, Uri.parse(fileUrl), fileUrl, license)
                     } catch (_: Exception) { null }
                 }
-            }
-        }.awaitAll().filterNotNull()
+            }.awaitAll().filterNotNull()
+        }
     } catch (_: Exception) {
         emptyList()
     }
