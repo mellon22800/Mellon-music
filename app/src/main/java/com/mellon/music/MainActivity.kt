@@ -163,7 +163,8 @@ private fun MellonApp(player: ExoPlayer) {
             return
         }
         try {
-            val safeName = ("${track.artist} - ${track.title}").replace(Regex("""[\\/:*?"<>|]"""), "_").take(100) + ".mp3"
+            val extension = Uri.parse(url).lastPathSegment?.substringAfterLast(".", "mp3")?.takeIf { it.matches(Regex("[A-Za-z0-9]{2,5}")) } ?: "mp3"
+            val safeName = ("${track.artist} - ${track.title}").replace(Regex("""[\\/:*?"<>|]"""), "_").take(100) + ".$extension"
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(track.title)
                 .setDescription("Mellon Music · загрузка аудио")
