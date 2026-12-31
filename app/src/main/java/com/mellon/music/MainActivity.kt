@@ -172,12 +172,9 @@ private fun HomeScreen(c: Palette) {
         item {
             SectionHeader("Подобрано для тебя", "Обновляется со временем", c)
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlaceholderAlbum("Твоя
-подборка", c, Modifier.weight(1f))
-                PlaceholderAlbum("Похожие
-исполнители", c, Modifier.weight(1f))
-                PlaceholderAlbum("Новые
-открытия", c, Modifier.weight(1f))
+                PlaceholderAlbum("Твоя\\nподборка", c, Modifier.weight(1f))
+                PlaceholderAlbum("Похожие\\nисполнители", c, Modifier.weight(1f))
+                PlaceholderAlbum("Новые\\nоткрытия", c, Modifier.weight(1f))
             }
         }
     }
