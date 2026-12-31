@@ -23,6 +23,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +67,8 @@ private data class Track(
     val artist: String,
     val uri: Uri,
     val downloadUrl: String? = null,
+    val artworkUrl: String? = null,
+    val source: String = "Internet Archive",
 )
 private enum class Tab(val title: String) {
     HOME("Главная"), SEARCH("Поиск"), LIBRARY("Моя музыка"), WAVE("Моя волна"), SETTINGS("Настройки")
@@ -108,6 +114,7 @@ private fun MellonApp(player: ExoPlayer) {
     var searching by remember { mutableStateOf(false) }
     var searchMessage by remember { mutableStateOf("Поиск аудио по Internet Archive.") }
     var downloads by remember { mutableIntStateOf(0) }
+    var showPlayer by remember { mutableStateOf(false) }
     val c = palette(skin)
 
     fun scan() {
@@ -148,7 +155,7 @@ private fun MellonApp(player: ExoPlayer) {
         remoteTracks = emptyList()
         searchMessage = "Ищем аудиофайлы…"
         scope.launch {
-            val result = withContext(Dispatchers.IO) { searchArchive(query.trim()) }
+            val result = withContext(Dispatchers.IO) { searchAllSources(query.trim()) }
             remoteTracks = result
             searchMessage = if (result.isEmpty()) "Аудиофайлы не найдены. Попробуй другое название или исполнителя."
                 else "Найдено аудиозаписей: ${result.size}."
@@ -228,7 +235,7 @@ private fun MellonApp(player: ExoPlayer) {
                                     else Icon(Icons.Default.Search, null)
                                     Spacer(Modifier.width(8.dp)); Text(if (searching) "Ищем…" else "Найти музыку")
                                 }
-                                Text("Источник: Internet Archive · аудиофайлы", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                                Text("Источники: Internet Archive · музыкальный каталог", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
                             }
                         }
                         item { Text(searchMessage, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
@@ -286,10 +293,18 @@ private fun MellonApp(player: ExoPlayer) {
                     }
                 }
             }
-            MiniPlayer(current, playing, c) {
+            MiniPlayer(current, playing, c, { showPlayer = true }) {
                 if (current != null) {
                     if (player.isPlaying) player.pause() else player.play()
                     playing = player.isPlaying
+                }
+            }
+            if (showPlayer && current != null) {
+                Dialog(onDismissRequest = { showPlayer = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+                    FullPlayer(current!!, playing, c, onClose = { showPlayer = false }, onToggle = {
+                        if (player.isPlaying) player.pause() else player.play()
+                        playing = player.isPlaying
+                    }, onDownload = { download(current!!) })
                 }
             }
             NavigationBar(containerColor = c.bg.copy(alpha = .97f), tonalElevation = 0.dp) {
@@ -342,7 +357,7 @@ private suspend fun searchArchive(term: String): List<Track> = withContext(Dispa
                             ?: candidates.firstOrNull() ?: return@async null
                         val encodedName = URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
                         val fileUrl = "https://archive.org/download/$id/$encodedName"
-                        Track("archive:$id:$fileName", title.ifBlank { id }, creator, Uri.parse(fileUrl), fileUrl)
+                        Track("archive:$id:$fileName", title.ifBlank { id }, creator, Uri.parse(fileUrl), fileUrl, "https://archive.org/services/img/$id", "Internet Archive")
                     } catch (_: Exception) { null }
                 }
             }.awaitAll().filterNotNull()
@@ -350,6 +365,29 @@ private suspend fun searchArchive(term: String): List<Track> = withContext(Dispa
     } catch (_: Exception) {
         emptyList()
     }
+}
+
+private suspend fun searchAllSources(term: String): List<Track> = kotlinx.coroutines.coroutineScope {
+    val archive = async(Dispatchers.IO) { searchArchive(term) }
+    val metadata = async(Dispatchers.IO) { searchItunes(term) }
+    val all = archive.await() + metadata.await()
+    all.distinctBy { it.title.lowercase().filter { ch -> ch.isLetterOrDigit() } + "|" + it.artist.lowercase().filter { ch -> ch.isLetterOrDigit() } }.take(60)
+}
+
+private suspend fun searchItunes(term: String): List<Track> = withContext(Dispatchers.IO) {
+    try {
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val json = JSONObject(readUrl("https://itunes.apple.com/search?term=" + encoded + "&entity=song&limit=30"))
+        val results = json.optJSONArray("results") ?: return@withContext emptyList()
+        (0 until results.length()).mapNotNull { i ->
+            val item = results.optJSONObject(i) ?: return@mapNotNull null
+            val preview = item.optString("previewUrl").takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            val title = item.optString("trackName").ifBlank { return@mapNotNull null }
+            val artist = item.optString("artistName", "Неизвестный исполнитель")
+            val art = item.optString("artworkUrl100").replace("100x100bb", "600x600bb")
+            Track("itunes:" + item.optLong("trackId"), title, artist, Uri.parse(preview), preview, art, "Apple Music · фрагмент")
+        }
+    } catch (_: Exception) { emptyList() }
 }
 
 private fun readUrl(address: String): String {
@@ -470,13 +508,13 @@ private fun TrackRow(track: Track, c: Palette, active: Boolean, onPlay: () -> Un
 private fun RemoteTrackCard(track: Track, c: Palette, active: Boolean, onPlay: () -> Unit, onDownload: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(RoundedCornerShape(19.dp))
         .background(c.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(track.title, c, 55)
+        Artwork(track.title, c, 55, track.artworkUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, color = c.text, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Text(track.artist, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Аудиофайл · Internet Archive", color = c.accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Text(track.source, color = c.accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
         }
         IconButton(onClick = onPlay) { Icon(if (active) Icons.Default.Equalizer else Icons.Default.PlayArrow, null, tint = c.accent) }
         IconButton(onClick = onDownload) { Icon(Icons.Default.Download, null, tint = c.secondary) }
@@ -484,9 +522,10 @@ private fun RemoteTrackCard(track: Track, c: Palette, active: Boolean, onPlay: (
 }
 
 @Composable
-private fun Artwork(title: String, c: Palette, size: Int) {
+private fun Artwork(title: String, c: Palette, size: Int, url: String? = null) {
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(c.accent.copy(alpha = .85f), c.secondary, c.raised))), contentAlignment = Alignment.Center) {
-        Text(title.take(1).uppercase(), color = c.bg, fontSize = (size / 2).sp, fontWeight = FontWeight.Black)
+        if (!url.isNullOrBlank()) AsyncImage(model = url, contentDescription = "Обложка: $title", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(title.take(1).uppercase(), color = c.bg, fontSize = (size / 2).sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -518,11 +557,11 @@ private fun SettingLine(icon: ImageVector, title: String, subtitle: String, c: P
 }
 
 @Composable
-private fun MiniPlayer(track: Track?, playing: Boolean, c: Palette, toggle: () -> Unit) {
+private fun MiniPlayer(track: Track?, playing: Boolean, c: Palette, open: () -> Unit, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp).clip(RoundedCornerShape(18.dp))
-        .background(Brush.horizontalGradient(listOf(c.raised, c.surface))).padding(horizontal = 11.dp, vertical = 8.dp),
+        .background(Brush.horizontalGradient(listOf(c.raised, c.surface))).clickable(enabled = track != null) { open() }.padding(horizontal = 11.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Artwork(track?.title ?: "M", c, 41)
+        Artwork(track?.title ?: "M", c, 41, track?.artworkUrl)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(track?.title ?: "Mellon Music", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -532,4 +571,34 @@ private fun MiniPlayer(track: Track?, playing: Boolean, c: Palette, toggle: () -
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = c.accent)
         }
     }
+@Composable
+private fun FullPlayer(track: Track, playing: Boolean, c: Palette, onClose: () -> Unit, onToggle: () -> Unit, onDownload: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.raised, c.bg, c.bg))).padding(horizontal = 24.dp, vertical = 18.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Свернуть", tint = c.text, modifier = Modifier.size(30.dp)) }
+            Spacer(Modifier.weight(1f))
+            Text("СЕЙЧАС ИГРАЕТ", color = c.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "Скачать", tint = c.text) }
+        }
+        Spacer(Modifier.weight(.7f))
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+            if (!track.artworkUrl.isNullOrBlank()) AsyncImage(model = track.artworkUrl, contentDescription = "Обложка: " + track.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(track.title.take(1).uppercase(), color = c.accent, fontSize = 100.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.height(32.dp))
+        Text(track.title, color = c.text, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(7.dp))
+        Text(track.artist, color = c.muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        Text(track.source, color = c.accent, fontSize = 11.sp)
+        Spacer(Modifier.height(22.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(76.dp).clip(CircleShape).background(c.accent)) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = c.bg, modifier = Modifier.size(42.dp))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
 }
